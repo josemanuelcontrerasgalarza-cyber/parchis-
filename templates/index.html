@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chess Vision AI</title>
+
+  <!-- Chess.js for move logic -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+  <!-- Chessboard.js for visual board -->
+  <link rel="stylesheet"
+        href="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.css" />
+  <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+  <script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
+  <!-- Socket.IO -->
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <!-- Font -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap"
+        rel="stylesheet" />
+
+  <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body>
+
+<!-- ═══════════════════════════════ HEADER ════════════════════════════════ -->
+<header class="header">
+  <div class="header-logo">
+    <span class="logo-icon">♟</span>
+    <span class="logo-text">Chess Vision AI</span>
+  </div>
+
+  <div class="header-status">
+    <div class="status-dot" id="connectionDot"></div>
+    <span id="connectionText">Conectando…</span>
+  </div>
+
+  <div class="header-badges">
+    {% if stockfish_available %}
+    <span class="badge badge-green">⚡ Stockfish</span>
+    {% else %}
+    <span class="badge badge-red">⚠ Sin Stockfish</span>
+    {% endif %}
+    {% if use_yolo %}
+    <span class="badge badge-blue">🧠 YOLO</span>
+    {% else %}
+    <span class="badge badge-gray">CV Clásico</span>
+    {% endif %}
+  </div>
+</header>
+
+<!-- ═══════════════════════════════ MAIN ══════════════════════════════════ -->
+<main class="main-grid">
+
+  <!-- ──────────────── LEFT PANEL: camera + controls ──────────────────── -->
+  <section class="panel panel-left">
+
+    <!-- Camera Feed -->
+    <div class="card">
+      <div class="card-header">
+        <span>📷 Vista de Cámara</span>
+        <span id="fpsDisplay" class="fps-badge">-- FPS</span>
+      </div>
+      <div class="video-container">
+        <img id="cameraFeed" class="video-feed" alt="Camera feed" />
+        <div class="video-overlay" id="boardOverlayMsg">
+          <div class="overlay-content">
+            <div class="overlay-icon">🎯</div>
+            <div>Inicia la cámara y<br/>apunta al tablero</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Camera Controls -->
+    <div class="card controls-card">
+      <div class="control-row">
+        <div class="input-group">
+          <label>Fuente de cámara</label>
+          <input type="text" id="cameraSource" value="0"
+                 placeholder="0, 1 o URL IP Webcam" class="input-field" />
+        </div>
+        <button id="btnStartCamera" class="btn btn-primary" onclick="startCamera()">
+          ▶ Iniciar
+        </button>
+        <button id="btnStopCamera" class="btn btn-secondary" onclick="stopCamera()" disabled>
+          ■ Detener
+        </button>
+      </div>
+    </div>
+
+    <!-- Board Detection View -->
+    <div class="card">
+      <div class="card-header">
+        <span>🎲 Tablero Detectado</span>
+        <span id="detectionStatus" class="status-chip chip-gray">Sin detección</span>
+      </div>
+      <div class="video-container">
+        <img id="boardFeed" class="video-feed board-feed" alt="Board detection" />
+        <div class="video-overlay" id="boardFeedOverlay" style="display:none"></div>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- ──────────────── CENTER PANEL: digital board ────────────────────── -->
+  <section class="panel panel-center">
+
+    <!-- Turn indicator -->
+    <div class="turn-banner" id="turnBanner">
+      <div class="turn-pieces">♙♙♙</div>
+      <div class="turn-text" id="turnText">Turno: Blancas</div>
+      <div class="turn-pieces">♙♙♙</div>
+    </div>
+
+    <!-- AI Recommendation (big) -->
+    <div class="ai-move-card" id="aiMoveCard" style="display:none">
+      <div class="ai-icon">🤖</div>
+      <div class="ai-content">
+        <div class="ai-label">IA recomienda:</div>
+        <div class="ai-move" id="aiMoveText">—</div>
+      </div>
+      <div class="ai-eval" id="aiEvalBadge">+0.00</div>
+    </div>
+
+    <!-- Digital chess board -->
+    <div class="board-wrapper">
+      <div id="chessboard"></div>
+    </div>
+
+    <!-- Evaluation bar -->
+    <div class="eval-section">
+      <div class="eval-label" id="evalLabel">Igual  0.00</div>
+      <div class="eval-bar-container">
+        <div class="eval-bar-white" id="evalBarWhite" style="width:50%"></div>
+        <div class="eval-bar-black" id="evalBarBlack" style="width:50%"></div>
+      </div>
+      <div class="eval-sides">
+        <span>♙ Blancas</span>
+        <span>Negras ♟</span>
+      </div>
+    </div>
+
+    <!-- Analysis details -->
+    <div class="analysis-row" id="analysisRow" style="display:none">
+      <div class="analysis-chip" id="depthChip">Profundidad: —</div>
+      <div class="analysis-chip" id="nodesChip">Nodos: —</div>
+      <div class="analysis-chip" id="pvChip">Línea: —</div>
+    </div>
+
+    <!-- Game controls -->
+    <div class="game-controls">
+      <button class="btn btn-success" onclick="newGame()">🆕 Nueva Partida</button>
+      <button class="btn btn-primary" onclick="requestAnalysis()">🔍 Analizar</button>
+      <button class="btn btn-warning" onclick="openEditor()">✏️ Corregir</button>
+      <button class="btn btn-secondary" onclick="undoMove()">↩ Deshacer</button>
+    </div>
+
+  </section>
+
+  <!-- ──────────────── RIGHT PANEL: history + FEN ─────────────────────── -->
+  <section class="panel panel-right">
+
+    <!-- Move History -->
+    <div class="card flex-card">
+      <div class="card-header">
+        <span>📜 Historial</span>
+        <button class="btn-icon" onclick="clearHistory()" title="Limpiar">🗑</button>
+      </div>
+      <div class="history-container" id="moveHistory">
+        <div class="history-empty">Sin movimientos aún</div>
+      </div>
+    </div>
+
+    <!-- FEN Editor -->
+    <div class="card">
+      <div class="card-header">
+        <span>FEN</span>
+        <button class="btn-icon copy-btn"
+                onclick="copyFen()" title="Copiar FEN">📋</button>
+      </div>
+      <textarea id="fenInput" class="fen-textarea" rows="2"
+                placeholder="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+      ></textarea>
+      <div class="btn-row">
+        <button class="btn btn-secondary" onclick="loadFen()">Cargar FEN</button>
+        <button class="btn btn-secondary" onclick="setStartPos()">Posición inicial</button>
+      </div>
+    </div>
+
+    <!-- Calibration -->
+    <div class="card">
+      <div class="card-header"><span>⚙️ Calibración</span></div>
+      <p class="card-hint">Muestra el tablero <strong>vacío</strong> a la cámara y
+        pulsa Calibrar para mejorar la detección de piezas.</p>
+      <button class="btn btn-secondary" onclick="calibrate()">🎯 Calibrar colores</button>
+    </div>
+
+    <!-- System log -->
+    <div class="card flex-card log-card">
+      <div class="card-header">
+        <span>🖥 Registro</span>
+        <button class="btn-icon" onclick="clearLog()">🗑</button>
+      </div>
+      <div class="log-container" id="logContainer"></div>
+    </div>
+
+  </section>
+
+</main>
+
+<!-- ═══════════════════════ CORRECTION EDITOR MODAL ══════════════════════ -->
+<div class="modal-overlay" id="editorModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h2>✏️ Corrección de Posición</h2>
+      <button class="modal-close" onclick="closeEditor()">✕</button>
+    </div>
+    <div class="modal-body">
+
+      <div class="editor-layout">
+        <!-- Mini board for editing -->
+        <div>
+          <div id="editorBoard"></div>
+          <div class="turn-toggle">
+            <label>Turno:</label>
+            <label><input type="radio" name="editorTurn" value="w" checked /> Blancas</label>
+            <label><input type="radio" name="editorTurn" value="b" /> Negras</label>
+          </div>
+        </div>
+        <!-- Piece palette -->
+        <div class="piece-palette">
+          <div class="palette-title">Paleta de piezas</div>
+          <div class="palette-section">
+            <div class="palette-label">♙ Blancas</div>
+            <div class="palette-row" id="whitePalette"></div>
+          </div>
+          <div class="palette-section">
+            <div class="palette-label">♟ Negras</div>
+            <div class="palette-row" id="blackPalette"></div>
+          </div>
+          <div class="palette-section">
+            <button class="palette-piece active" id="eraseBtn"
+                    onclick="selectPiece(null)" title="Borrar">✕</button>
+          </div>
+
+          <div class="palette-hints">
+            <p>① Selecciona una pieza<br/>② Haz clic en el tablero</p>
+          </div>
+          <div class="editor-fen-preview">
+            <label>FEN actual:</label>
+            <div id="editorFenDisplay" class="fen-display"></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeEditor()">Cancelar</button>
+      <button class="btn btn-success" onclick="applyCorrection()">✅ Aplicar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════ TOAST NOTIFICATION ═══════════════════════════ -->
+<div id="toast" class="toast"></div>
+
+<script src="/static/js/app.js"></script>
+</body>
+</html>

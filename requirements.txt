@@ -1,0 +1,22 @@
+# Chess Vision AI - Dependencies
+# Install: pip install -r requirements.txt
+
+# Web framework
+flask>=3.0.0
+flask-socketio>=5.3.6
+eventlet>=0.35.0
+
+# Computer Vision
+opencv-python>=4.9.0       # Use opencv-python-headless on servers
+numpy>=1.24.0
+Pillow>=10.0.0
+
+# Chess logic + engine (use chess==1.9.4 if newer fails to build)
+chess==1.9.4
+
+# Text-to-speech (optional, skip if unavailable)
+pyttsx3>=2.90
+
+# YOLO piece detection (optional — skip if not needed)
+# ultralytics>=8.0.0
+# torch>=2.0.0
